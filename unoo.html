@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>3D LAN UNO & Masa</title>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #10131a; color: #f3f4f6; }
+    #scene-container { position: fixed; inset: 0; z-index: 1; }
+
+    /* Giriş / Kayıt Ekranı */
+    #auth-screen {
+      position: fixed; inset: 0; z-index: 30;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at top, #1e293b, #090d16);
+      padding: 16px;
+    }
+    .card {
+      width: 100%; max-width: 420px;
+      background: rgba(20, 27, 40, 0.95);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 16px; padding: 24px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+    .card h1 { font-size: 1.4rem; margin-bottom: 6px; }
+    .card p.sub { font-size: 0.85rem; color: #9ca3af; margin-bottom: 16px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tabs button {
+      flex: 1; padding: 10px; border-radius: 10px; border: 1px solid #334155;
+      background: #0f172a; color: #cbd5e1; cursor: pointer; font-weight: 600;
+    }
+    .tabs button.active { background: #2563eb; border-color: #3b82f6; color: #fff; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 0.8rem; color: #cbd5e1; margin-bottom: 4px; }
+    .field input, .field select {
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid #334155; background: #0b1120; color: #fff; font-size: 0.95rem;
+    }
+    .btn {
+      width: 100%; padding: 11px 14px; border-radius: 10px; border: none;
+      background: #16a34a; color: #fff; font-weight: 700; cursor: pointer; font-size: 0.95rem;
+    }
+    .btn:hover { filter: brightness(1.08); }
+    .btn-secondary { background: #334155; }
+    .btn-warn { background: #d97706; }
+    .btn-danger { background: #dc2626; }
+    .error-msg { color: #f87171; font-size: 0.85rem; margin-top: 10px; min-height: 20px; }
+
+    /* Oyun HUD */
+    #hud { position: fixed; inset: 0; z-index: 10; pointer-events: none; display: none; }
+    .hud-interactive { pointer-events: auto; }
+
+    #top-bar {
+      position: absolute; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;
+    }
+    .badge-box {
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px; padding: 8px 12px; font-size: 0.85rem;
+    }
+    /* Kurucu lakabı kırmızı kutu içinde */
+    .founder-tag {
+      background: #dc2626; color: #ffffff; font-weight: 800;
+      padding: 2px 8px; border-radius: 6px; margin-left: 6px; font-size: 0.75rem;
+      border: 1px solid #f87171;
+    }
+
+    /* Kurucu Paneli */
+    #founder-panel {
+      position: absolute; top: 64px; right: 12px; width: 290px; max-height: 70vh; overflow-y: auto;
+      background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(239, 68, 68, 0.55);
+      border-radius: 14px; padding: 12px; display: none;
+    }
+    #founder-panel h3 { font-size: 0.95rem; color: #fca5a5; margin-bottom: 10px; }
+    .panel-section { border-top: 1px solid rgba(255,255,255,0.1); padding-top: 10px; margin-top: 10px; }
+    .panel-row { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    .panel-row button, .panel-row input, .panel-row select { font-size: 0.8rem; padding: 7px 8px; }
+
+    /* Sohbet */
+    #chat-box {
+      position: absolute; bottom: 148px; left: 12px; width: 280px;
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px; padding: 10px;
+    }
+    #chat-messages { max-height: 120px; overflow-y: auto; font-size: 0.8rem; margin-bottom: 8px; }
+    #chat-messages div { margin-bottom: 4px; word-break: break-word; }
+    #chat-form { display: flex; gap: 6px; }
+    #chat-input { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid #334155; background: #0b1120; color: #fff; font-size: 0.8rem; }
+
+    /* UNO El Alanı */
+    #hand-area {
+      position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+      max-width: 96vw; display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px;
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 14px;
+    }
+    .uno-card {
+      min-width: 66px; height: 96px; border-radius: 10px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 1rem; color: #fff; cursor: pointer;
+      border: 3px solid rgba(255,255,255,0.85); box-shadow: 0 6px 14px rgba(0,0,0,0.45);
+      transition: transform 0.15s ease; user-select: none; position: relative;
+    }
+    .uno-card:hover { transform: translateY(-8px); }
+    .c-red { background: #dc2626; }
+    .c-blue { background: #2563eb; }
+    .c-green { background: #16a34a; }
+    .c-yellow { background: #ca8a04; }
+    .c-wild { background: #1e293b; }
+    .uno-card span.small { font-size: 0.65rem; opacity: 0.85; margin-top: 4px; }
+
+    #toast-banner {
+      position: absolute; top: 64px; left: 50%; transform: translateX(-50%);
+      background: rgba(30, 41, 59, 0.95); border: 1px solid rgba(255,255,255,0.2);
+      padding: 8px 16px; border-radius: 999px; font-size: 0.88rem; display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="scene-container"></div>
+
+  <!-- GİRİŞ / KAYIT -->
+  <div id="auth-screen">
+    <div class="card">
+      <h1>3D LAN UNO Salonu</h1>
+      <p class="sub">Hesaplar cihazdaki IndexedDB'de saklanır. <code>umut</code> hesabı Kurucu yetkisi alır.</p>
+
+      <div class="tabs">
+        <button id="tab-login" class="active" type="button">Giriş Yap</button>
+        <button id="tab-register" type="button">Hesap Oluştur</button>
+      </div>
+
+      <div class="field">
+        <label for="auth-username">Kullanıcı Adı</label>
+        <input id="auth-username" type="text" placeholder="Örn: umut veya oyuncu1" maxlength="20" />
+      </div>
+      <div class="field">
+        <label for="auth-password">Şifre</label>
+        <input id="auth-password" type="password" placeholder="Şifreniz" maxlength="32" />
+      </div>
+
+      <div id="room-config-box">
+        <div class="field">
+          <label for="room-seats">Masa Kişi Sayısı (2 - 20)</label>
+          <select id="room-seats"></select>
+        </div>
+        <div class="field">
+          <label for="server-url">LAN Sunucu Adresi (Boş bırakılırsa yerel mod)</label>
+          <input id="server-url" type="text" placeholder="Örn: http://192.168.1.35:3000" />
+        </div>
+      </div>
+
+      <button id="auth-submit" class="btn" type="button">Giriş Yap</button>
+      <div id="auth-error" class="error-msg"></div>
+    </div>
+  </div>
+
+  <!-- OYUN HUD -->
+  <div id="hud">
+    <div id="top-bar">
+      <div class="badge-box hud-interactive">
+        <span id="player-badge"></span>
+        <span id="turn-badge" style="margin-left:12px; color:#93c5fd;"></span>
+        <span id="top-card-badge" style="margin-left:12px; color:#fde047;"></span>
+      </div>
+      <div class="badge-box hud-interactive" style="display:flex; gap:8px;">
+        <button id="draw-card-btn" class="btn btn-secondary" style="width:auto; padding:6px 10px;">Kart Çek</button>
+        <button id="leave-btn" class="btn btn-danger" style="width:auto; padding:6px 10px;">Çıkış</button>
+      </div>
+    </div>
+
+    <div id="toast-banner"></div>
+
+    <!-- SADECE KURUCU (umut) PANELİ -->
+    <div id="founder-panel" class="hud-interactive">
+      <h3>Kurucu Kontrol Paneli (umut)</h3>
+
+      <div class="panel-row">
+        <button id="btn-drink" class="btn btn-secondary" style="flex:1;">İçecek İç</button>
+        <button id="btn-burp" class="btn btn-warn" style="flex:1;">Geğir</button>
+      </div>
+
+      <div class="panel-section">
+        <div style="font-size:0.8rem; font-weight:700;">Mikrofon (Sadece Kurucu)</div>
+        <div class="panel-row">
+          <button id="btn-mic-toggle" class="btn" style="flex:1;">Mikrofonu Aç</button>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div style="font-size:0.8rem; font-weight:700;">Cihazdan Ses Seç & Oynat</div>
+        <input id="audio-file-input" type="file" accept="audio/*" style="margin-top:6px; font-size:0.75rem; width:100%;" />
+        <div class="panel-row">
+          <button id="btn-audio-play" class="btn" style="flex:1;">Oynat</button>
+          <button id="btn-audio-stop" class="btn btn-danger" style="flex:1;">Durdur</button>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div style="font-size:0.8rem; font-weight:700;">Kamera Modu</div>
+        <div class="panel-row">
+          <button id="btn-cam-1p" class="btn btn-secondary" style="flex:1;">1. Şahıs</button>
+          <button id="btn-cam-3p" class="btn btn-secondary" style="flex:1;">3. Şahıs</button>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div style="font-size:0.8rem; font-weight:700;">Bot Bas (Etiketsiz)</div>
+        <div class="panel-row">
+          <input id="bot-name-input" type="text" placeholder="Bot adı" style="flex:1; border-radius:8px; border:1px solid #334155; background:#0b1120; color:#fff;" />
+          <button id="btn-add-bot" class="btn" style="width:auto;">Bot Bas</button>
+        </div>
+        <div style="font-size:0.78rem; margin-top:8px; color:#cbd5e1;">Bot Adına Mesaj Gönder:</div>
+        <div class="panel-row">
+          <select id="bot-chat-select" style="flex:1; border-radius:8px; border:1px solid #334155; background:#0b1120; color:#fff;"></select>
+        </div>
+        <div class="panel-row">
+          <input id="bot-chat-input" type="text" placeholder="Bot mesajı..." style="flex:1; border-radius:8px; border:1px solid #334155; background:#0b1120; color:#fff;" />
+          <button id="btn-send-bot-chat" class="btn btn-secondary" style="width:auto;">Gönder</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SOHBET -->
+    <div id="chat-box" class="hud-interactive">
+      <div id="chat-messages"></div>
+      <form id="chat-form">
+        <input id="chat-input" type="text" placeholder="Mesaj yaz..." maxlength="140" />
+        <button type="submit" class="btn" style="width:auto; padding:6px 10px; font-size:0.8rem;">Yolla</button>
+      </form>
+    </div>
+
+    <!-- ELDEKİ KARTLAR -->
+    <div id="hand-area" class="hud-interactive"></div>
+  </div>
+
+  <script>
+    const seatsSelect = document.getElementById('room-seats');
+    for (let i = 2; i <= 20; i++) {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = `${i} Kişilik Masa`;
+      if (i === 6) opt.selected = true;
+      seatsSelect.appendChild(opt);
+    }
+
+    // ---------------- INDEXEDDB HESAP SİSTEMİ ----------------
+    const DB_NAME = 'LanUnoAccountsDB';
+    const STORE_NAME = 'users';
+    let db = null;
+
+    function openAccountsDB() {
+      return new Promise((resolve, reject) => {
+        if (db) return resolve(db);
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const database = e.target.result;
+          if (!database.objectStoreNames.contains(STORE_NAME)) {
+            database.createObjectStore(STORE_NAME, { keyPath: 'username' });
+          }
+        };
+        req.onsuccess = (e) => { db = e.target.result; resolve(db); };
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    async function getUser(username) {
+      await openAccountsDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).get(username);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function registerUser(username, password) {
+      const existing = await getUser(username);
+      if (existing) {
+        throw new Error('Bu kullanıcı adı zaten alınmış.');
+      }
+      await openAccountsDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const req = tx.objectStore(STORE_NAME).add({
+          username,
+          password,
+          createdAt: Date.now()
+        });
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => reject(new Error('Kayıt sırasında hata oluştu.'));
+      });
+    }
+
+    // ---------------- SES EFEKTLERİ ----------------
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    function ensureAudioCtx() {
+      if (!audioCtx && AudioContextClass) audioCtx = new AudioContextClass();
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    }
+
+    let customAudioUrl = null;
+    const customAudioEl = new Audio();
+    customAudioEl.loop = false;
+
+    function playBurpSound() {
+      ensureAudioCtx();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(145, now);
+      osc.frequency.exponentialRampToValueAtTime(52, now + 0.55);
+      gain.gain.setValueAtTime(0.28, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.6);
+    }
+
+    // ---------------- OYUN DURUMU ----------------
+    let authMode = 'login';
+    let currentUser = null;
+    let isFounder = false;
+    let maxSeats = 6;
+    let socket = null;
+    let micStream = null;
+    let micActive = false;
+    let cameraMode = '1p';
+    let yaw = 0, pitch = -0.25;
+    let isDragging = false, lastX = 0, lastY = 0;
+    let contextLost = false;
+
+    const COLORS = ['red', 'blue', 'green', 'yellow'];
+    const VALUES = ['0','1','2','3','4','5','6','7','8','9','SKIP','REV','+2'];
+
+    const state = {
+      players: [],
+      myHand: [],
+      topCard: { color: 'red', value: '5' },
+      turnIndex: 0,
+      direction: 1
+    };
+
+    function createDeck() {
+      const deck = [];
+      for (const color of COLORS) {
+        for (const val of VALUES) {
+          deck.push({ color, value: val });
+          if (val !== '0') deck.push({ color, value: val });
+        }
+      }
+      for (let i = 0; i < 4; i++) {
+        deck.push({ color: 'wild', value: 'WILD' });
+        deck.push({ color: 'wild', value: '+4' });
+      }
+      return deck.sort(() => Math.random() - 0.5);
+    }
+
+    let localDeck = createDeck();
+
+    function showToast(msg, ms = 2500) {
+      const el = document.getElementById('toast-banner');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.style.display = 'none'; }, ms);
+    }
+
+    function appendChat(sender, text) {
+      const box = document.getElementById('chat-messages');
+      const div = document.createElement('div');
+      const founderBadge = sender.toLowerCase() === 'umut' ? ' <span class="founder-tag">Kurucu</span>' : '';
+      div.innerHTML = `<strong>${escapeHtml(sender)}</strong>${founderBadge}: ${escapeHtml(text)}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+
+    // ---------------- THREE.JS 3D SAHNE (OPTİMİZE EDİLMİŞ) ----------------
+    const container = document.getElementById('scene-container');
+    const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    container.appendChild(renderer.domElement);
+
+    renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      contextLost = true;
+    });
+    renderer.domElement.addEventListener('webglcontextrestored', () => {
+      contextLost = false;
+      builtSeatCount = -1;
+      lastPlayerSignature = '';
+      syncSceneIfNeeded();
+    });
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111827);
+
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 80);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+    dirLight.position.set(6, 12, 6);
+    scene.add(dirLight);
+
+    const floor = new THREE.Mesh(
+      new THREE.CylinderGeometry(14, 14, 0.2, 24),
+      new THREE.MeshStandardMaterial({ color: 0x1f2937 })
+    );
+    floor.position.y = -0.1;
+    scene.add(floor);
+
+    const tableRadius = 3.2;
+    const tableTop = new THREE.Mesh(
+      new THREE.CylinderGeometry(tableRadius, tableRadius, 0.18, 24),
+      new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.65 })
+    );
+    tableTop.position.y = 1.1;
+    scene.add(tableTop);
+
+    const tableLeg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.7, 1.1, 14),
+      new THREE.MeshStandardMaterial({ color: 0x4b5563 })
+    );
+    tableLeg.position.y = 0.55;
+    scene.add(tableLeg);
+
+    const centerCardMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.03, 0.8),
+      new THREE.MeshStandardMaterial({ color: 0xdc2626 })
+    );
+    centerCardMesh.position.set(0, 1.21, 0);
+    scene.add(centerCardMesh);
+
+    // Paylaşılan geometriler ve materyaller (kasma önleme)
+    const sharedSeatGeo = new THREE.BoxGeometry(0.75, 0.12, 0.75);
+    const sharedBackGeo = new THREE.BoxGeometry(0.75, 0.75, 0.12);
+    const sharedSeatMat = new THREE.MeshStandardMaterial({ color: 0x374151 });
+    const sharedBackMat = new THREE.MeshStandardMaterial({ color: 0x4b5563 });
+    const sharedTorsoGeo = new THREE.CapsuleGeometry(0.28, 0.65, 4, 8);
+    const sharedHeadGeo = new THREE.SphereGeometry(0.26, 10, 10);
+    const sharedHeadMat = new THREE.MeshStandardMaterial({ color: 0xfde68a });
+    const sharedCupGeo = new THREE.CylinderGeometry(0.1, 0.08, 0.26, 8);
+    const sharedCupMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8 });
+
+    const seatsGroup = new THREE.Group();
+    const charactersGroup = new THREE.Group();
+    scene.add(seatsGroup);
+    scene.add(charactersGroup);
+
+    function disposeGroupSprites(group) {
+      group.traverse((obj) => {
+        if (obj.isSprite && obj.material) {
+          if (obj.material.map) obj.material.map.dispose();
+          obj.material.dispose();
+        }
+      });
+    }
+
+    function createSpriteLabel(text, bgColor = '#111827', textColor = '#ffffff') {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 96;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = bgColor;
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(12, 12, 232, 72, 18);
+      } else {
+        ctx.rect(12, 12, 232, 72);
+      }
+      ctx.fill();
+      ctx.fillStyle = textColor;
+      ctx.font = 'bold 28px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 128, 48);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.needsUpdate = true;
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(1.3, 0.48, 1);
+      return sprite;
+    }
+
+    let builtSeatCount = -1;
+    let lastPlayerSignature = '';
+
+    function rebuildSeats(count) {
+      if (builtSeatCount === count) return;
+      builtSeatCount = count;
+      while (seatsGroup.children.length) {
+        seatsGroup.remove(seatsGroup.children[0]);
+      }
+      const chairDist = tableRadius + 1.15;
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2;
+        const x = Math.cos(angle) * chairDist;
+        const z = Math.sin(angle) * chairDist;
+
+        const seat = new THREE.Mesh(sharedSeatGeo, sharedSeatMat);
+        seat.position.set(x, 0.65, z);
+        seat.lookAt(0, 0.65, 0);
+        seatsGroup.add(seat);
+
+        const back = new THREE.Mesh(sharedBackGeo, sharedBackMat);
+        back.position.set(x + Math.cos(angle) * 0.34, 1.02, z + Math.sin(angle) * 0.34);
+        back.lookAt(0, 1.02, 0);
+        seatsGroup.add(back);
+      }
+    }
+
+    function getPlayerSignature(now) {
+      return `${maxSeats}|${currentUser}|` + state.players.map((p, idx) => {
+        const micOn = Boolean(p.micOn) || (now < (p.speakingUntil || 0));
+        const blink = micOn ? (Math.floor(now / 320) % 2) : 0;
+        const drinking = now < (p.drinkUntil || 0) ? 1 : 0;
+        const uno = p.handCount === 1 ? 1 : 0;
+        return `${p.name}:${p.seatIndex ?? idx}:${p.isFounder ? 1 : 0}:${uno}:${micOn ? 1 : 0}:${blink}:${drinking}`;
+      }).join(';');
+    }
+
+    function syncSceneIfNeeded() {
+      rebuildSeats(maxSeats);
+      const now = Date.now();
+      const sig = getPlayerSignature(now);
+      if (sig === lastPlayerSignature) return;
+      lastPlayerSignature = sig;
+
+      disposeGroupSprites(charactersGroup);
+      while (charactersGroup.children.length) {
+        charactersGroup.remove(charactersGroup.children[0]);
+      }
+
+      state.players.forEach((p, idx) => {
+        const seatIdx = p.seatIndex ?? (idx % maxSeats);
+        const angle = (seatIdx / maxSeats) * Math.PI * 2;
+        const px = Math.cos(angle) * (tableRadius + 1.25);
+        const pz = Math.sin(angle) * (tableRadius + 1.25);
+
+        const charGroup = new THREE.Group();
+        charGroup.position.set(px, 0, pz);
+        charGroup.lookAt(0, 0, 0);
+
+        const bodyColor = p.isFounder ? 0xdc2626 : (p.name === currentUser ? 0x2563eb : 0x64748b);
+        const torso = new THREE.Mesh(
+          sharedTorsoGeo,
+          new THREE.MeshStandardMaterial({ color: bodyColor })
+        );
+        torso.position.y = 1.15;
+        charGroup.add(torso);
+
+        const head = new THREE.Mesh(sharedHeadGeo, sharedHeadMat);
+        head.position.y = 1.82;
+        charGroup.add(head);
+
+        const labelText = p.isFounder ? `${p.name} [Kurucu]` : p.name;
+        const nameSprite = createSpriteLabel(labelText, 'rgba(15,23,42,0.88)', '#ffffff');
+        nameSprite.position.set(0, 2.32, 0);
+        charGroup.add(nameSprite);
+
+        if (p.handCount === 1) {
+          const unoSprite = createSpriteLabel('UNO!', '#dc2626', '#ffffff');
+          unoSprite.position.set(0, 2.82, 0);
+          charGroup.add(unoSprite);
+        }
+
+        const micActiveForPlayer = Boolean(p.micOn) || (now < (p.speakingUntil || 0));
+        if (micActiveForPlayer) {
+          const blink = Math.floor(now / 320) % 2 === 0;
+          const micSprite = createSpriteLabel(
+            blink ? '🎙️ MİKROFON' : '🔴 MİKROFON',
+            blink ? '#16a34a' : '#dc2626',
+            '#ffffff'
+          );
+          micSprite.position.set(0, 3.32, 0);
+          charGroup.add(micSprite);
+        }
+
+        if (now < (p.drinkUntil || 0)) {
+          const cup = new THREE.Mesh(sharedCupGeo, sharedCupMat);
+          cup.position.set(0.35, 1.55, 0.25);
+          charGroup.add(cup);
+          const drinkSprite = createSpriteLabel('🥤 İçiyor', '#0284c7', '#ffffff');
+          drinkSprite.position.set(0.55, 2.05, 0);
+          charGroup.add(drinkSprite);
+        }
+
+        charactersGroup.add(charGroup);
+      });
+    }
+
+    // 360 derece bakış
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      yaw -= dx * 0.006;
+      pitch = Math.max(-Math.PI / 2 + 0.08, Math.min(Math.PI / 2 - 0.08, pitch - dy * 0.006));
+    });
+    window.addEventListener('pointerup', () => { isDragging = false; });
+
+    function updateCamera() {
+      const me = state.players.find(p => p.name === currentUser);
+      const seatIdx = me ? (me.seatIndex ?? 0) : 0;
+      const angle = (seatIdx / maxSeats) * Math.PI * 2;
+      const baseX = Math.cos(angle) * (tableRadius + 1.25);
+      const baseZ = Math.sin(angle) * (tableRadius + 1.25);
+
+      const dir = new THREE.Vector3(
+        Math.cos(pitch) * Math.sin(yaw),
+        Math.sin(pitch),
+        Math.cos(pitch) * Math.cos(yaw)
+      ).normalize();
+
+      if (isFounder && cameraMode === '3p') {
+        camera.position.set(baseX - dir.x * 3.8, 3.2, baseZ - dir.z * 3.8);
+        camera.lookAt(baseX + dir.x * 4, 1.4 + dir.y * 4, baseZ + dir.z * 4);
+      } else {
+        camera.position.set(baseX, 1.82, baseZ);
+        camera.lookAt(baseX + dir.x * 5, 1.82 + dir.y * 5, baseZ + dir.z * 5);
+      }
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (contextLost) return;
+      syncSceneIfNeeded();
+      updateCamera();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ---------------- UNO ARAYÜZ & KURALLAR ----------------
+    function canPlayCard(card) {
+      if (!card) return false;
+      if (card.color === 'wild') return true;
+      return card.color === state.topCard.color || card.value === state.topCard.value;
+    }
+
+    function renderHand() {
+      const handEl = document.getElementById('hand-area');
+      handEl.innerHTML = '';
+      state.myHand.forEach((card, idx) => {
+        const div = document.createElement('div');
+        div.className = `uno-card c-${card.color}`;
+        div.innerHTML = `<div>${card.value}</div><span class="small">${card.color.toUpperCase()}</span>`;
+        div.onclick = () => playCard(idx);
+        handEl.appendChild(div);
+      });
+
+      const colorHex = { red: 0xdc2626, blue: 0x2563eb, green: 0x16a34a, yellow: 0xca8a04, wild: 0x1e293b };
+      centerCardMesh.material.color.setHex(colorHex[state.topCard.color] || 0xdc2626);
+      document.getElementById('top-card-badge').textContent = `Yer Kartı: ${state.topCard.color.toUpperCase()} ${state.topCard.value}`;
+
+      const turnPlayer = state.players[state.turnIndex];
+      document.getElementById('turn-badge').textContent = turnPlayer ? `Sıra: ${turnPlayer.name}` : '';
+      lastPlayerSignature = '';
+    }
+
+    function playCard(idx) {
+      const card = state.myHand[idx];
+      if (!card) return;
+      if (!canPlayCard(card)) {
+        showToast('Bu kart yerdeki kartla uyuşmuyor.');
+        return;
+      }
+      state.myHand.splice(idx, 1);
+      state.topCard = card.color === 'wild' ? { color: 'red', value: card.value } : card;
+
+      const me = state.players.find(p => p.name === currentUser);
+      if (me) me.handCount = state.myHand.length;
+      if (me && me.handCount === 1) {
+        showToast(`${me.name}: UNO!`);
+      }
+
+      if (socket && socket.connected) {
+        socket.emit('uno:play', { card: state.topCard, handCount: state.myHand.length });
+      } else {
+        advanceTurnLocal();
+      }
+      renderHand();
+    }
+
+    function advanceTurnLocal() {
+      if (state.players.length === 0) return;
+      state.turnIndex = (state.turnIndex + state.direction + state.players.length) % state.players.length;
+      const nextP = state.players[state.turnIndex];
+      if (nextP && nextP.isBot) {
+        setTimeout(() => botTurn(nextP), 900);
+      }
+    }
+
+    function botTurn(botPlayer) {
+      botPlayer.handCount = Math.max(1, (botPlayer.handCount || 5) - 1);
+      if (botPlayer.handCount === 1) {
+        showToast(`${botPlayer.name}: UNO!`);
+      }
+      const sample = createDeck()[0];
+      state.topCard = sample.color === 'wild' ? { color: 'blue', value: '3' } : sample;
+      advanceTurnLocal();
+      renderHand();
+    }
+
+    document.getElementById('draw-card-btn').onclick = () => {
+      if (localDeck.length === 0) localDeck = createDeck();
+      const drawn = localDeck.pop();
+      state.myHand.push(drawn);
+      const me = state.players.find(p => p.name === currentUser);
+      if (me) me.handCount = state.myHand.length;
+      if (socket && socket.connected) {
+        socket.emit('uno:draw', { handCount: state.myHand.length });
+      } else {
+        advanceTurnLocal();
+      }
+      renderHand();
+    };
+
+    // ---------------- GİRİŞ / KAYIT OLAYLARI ----------------
+    const tabLogin = document.getElementById('tab-login');
+    const tabRegister = document.getElementById('tab-register');
+    const authSubmit = document.getElementById('auth-submit');
+    const authError = document.getElementById('auth-error');
+
+    tabLogin.onclick = () => {
+      authMode = 'login';
+      tabLogin.classList.add('active');
+      tabRegister.classList.remove('active');
+      authSubmit.textContent = 'Giriş Yap';
+      authError.textContent = '';
+    };
+
+    tabRegister.onclick = () => {
+      authMode = 'register';
+      tabRegister.classList.add('active');
+      tabLogin.classList.remove('active');
+      authSubmit.textContent = 'Hesap Oluştur ve Gir';
+      authError.textContent = '';
+    };
+
+    authSubmit.onclick = async () => {
+      authError.textContent = '';
+      const username = document.getElementById('auth-username').value.trim();
+      const password = document.getElementById('auth-password').value;
+      maxSeats = parseInt(document.getElementById('room-seats').value, 10) || 6;
+      const serverUrl = document.getElementById('server-url').value.trim();
+
+      if (!username || !password) {
+        authError.textContent = 'Kullanıcı adı ve şifre zorunludur.';
+        return;
+      }
+
+      try {
+        if (authMode === 'register') {
+          await registerUser(username, password);
+        } else {
+          const saved = await getUser(username);
+          if (!saved || saved.password !== password) {
+            authError.textContent = 'Kullanıcı adı veya şifre hatalı.';
+            return;
+          }
+        }
+        enterGame(username, serverUrl);
+      } catch (err) {
+        authError.textContent = err.message || 'İşlem başarısız.';
+      }
+    };
+
+    function enterGame(username, serverUrl) {
+      currentUser = username;
+      isFounder = username.toLowerCase() === 'umut';
+
+      document.getElementById('auth-screen').style.display = 'none';
+      document.getElementById('hud').style.display = 'block';
+      document.getElementById('founder-panel').style.display = isFounder ? 'block' : 'none';
+
+      document.getElementById('player-badge').innerHTML =
+        `Oyuncu: <strong>${escapeHtml(currentUser)}</strong>` +
+        (isFounder ? `<span class="founder-tag">Kurucu</span>` : '');
+
+      state.myHand = [];
+      for (let i = 0; i < 7; i++) {
+        if (localDeck.length === 0) localDeck = createDeck();
+        state.myHand.push(localDeck.pop());
+      }
+
+      state.players = [{
+        id: 'local-me',
+        name: currentUser,
+        isFounder,
+        isBot: false,
+        seatIndex: 0,
+        handCount: state.myHand.length,
+        drinkUntil: 0,
+        burpUntil: 0,
+        speakingUntil: 0,
+        micOn: false
+      }];
+
+      if (serverUrl && typeof io !== 'undefined') {
+        socket = io(serverUrl, { transports: ['websocket'] });
+        bindSocketEvents();
+        socket.emit('room:join', { username: currentUser, isFounder, maxSeats });
+      }
+
+      renderHand();
+    }
+
+    function bindSocketEvents() {
+      socket.on('error:name_taken', (msg) => {
+        alert(msg || 'Bu isim odada zaten kullanılıyor.');
+        location.reload();
+      });
+
+      socket.on('room:state', (roomState) => {
+        maxSeats = roomState.maxSeats || maxSeats;
+        state.players = roomState.players || state.players;
+        state.topCard = roomState.topCard || state.topCard;
+        state.turnIndex = roomState.turnIndex ?? state.turnIndex;
+        updateBotSelect();
+        renderHand();
+      });
+
+      socket.on('chat:message', ({ sender, text }) => {
+        appendChat(sender, text);
+      });
+
+      socket.on('founder:drink', ({ username }) => {
+        const p = state.players.find(pl => pl.name === username);
+        if (p) p.drinkUntil = Date.now() + 2600;
+        lastPlayerSignature = '';
+        showToast(`${username} içecek içti.`);
+      });
+
+      socket.on('founder:burp', ({ username }) => {
+        const p = state.players.find(pl => pl.name === username);
+        if (p) p.burpUntil = Date.now() + 1800;
+        playBurpSound();
+        showToast(`${username} geğirdi!`);
+      });
+
+      socket.on('founder:audio_play', ({ username, dataUrl }) => {
+        const p = state.players.find(pl => pl.name === username);
+        if (p) p.speakingUntil = Date.now() + 15000;
+        lastPlayerSignature = '';
+        if (dataUrl) {
+          customAudioEl.src = dataUrl;
+          customAudioEl.play().catch(() => {});
+        }
+      });
+
+      socket.on('founder:audio_stop', ({ username }) => {
+        const p = state.players.find(pl => pl.name === username);
+        if (p) p.speakingUntil = 0;
+        lastPlayerSignature = '';
+        customAudioEl.pause();
+        customAudioEl.currentTime = 0;
+      });
+
+      socket.on('founder:mic', ({ username, micOn }) => {
+        const p = state.players.find(pl => pl.name === username);
+        if (p) p.micOn = Boolean(micOn);
+        lastPlayerSignature = '';
+      });
+    }
+
+    // ---------------- SADECE KURUCU (umut) AKSİYONLARI ----------------
+    document.getElementById('btn-drink').onclick = () => {
+      if (!isFounder) return;
+      const me = state.players.find(p => p.name === currentUser);
+      if (me) me.drinkUntil = Date.now() + 2600;
+      lastPlayerSignature = '';
+      showToast(`${currentUser} içecek içti.`);
+      if (socket && socket.connected) socket.emit('founder:drink', { username: currentUser });
+    };
+
+    document.getElementById('btn-burp').onclick = () => {
+      if (!isFounder) return;
+      playBurpSound();
+      showToast(`${currentUser} geğirdi!`);
+      if (socket && socket.connected) socket.emit('founder:burp', { username: currentUser });
+    };
+
+    document.getElementById('btn-mic-toggle').onclick = async () => {
+      if (!isFounder) return;
+      const btn = document.getElementById('btn-mic-toggle');
+      const me = state.players.find(p => p.name === currentUser);
+
+      if (!micActive) {
+        try {
+          if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+            micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          }
+          micActive = true;
+          if (me) me.micOn = true;
+          lastPlayerSignature = '';
+          btn.textContent = 'Mikrofonu Kapat';
+          btn.classList.add('btn-danger');
+          if (socket && socket.connected) socket.emit('founder:mic', { username: currentUser, micOn: true });
+        } catch {
+          showToast('Mikrofon izni verilmedi.');
+        }
+      } else {
+        if (micStream) {
+          micStream.getTracks().forEach(t => t.stop());
+          micStream = null;
+        }
+        micActive = false;
+        if (me) me.micOn = false;
+        lastPlayerSignature = '';
+        btn.textContent = 'Mikrofonu Aç';
+        btn.classList.remove('btn-danger');
+        if (socket && socket.connected) socket.emit('founder:mic', { username: currentUser, micOn: false });
+      }
+    };
+
+    document.getElementById('audio-file-input').onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        customAudioUrl = reader.result;
+        customAudioEl.src = customAudioUrl;
+        showToast(`Ses seçildi: ${file.name}`);
+      };
+      reader.readAsDataURL(file);
+    };
+
+    document.getElementById('btn-audio-play').onclick = () => {
+      if (!isFounder || !customAudioUrl) {
+        showToast('Önce bir ses dosyası seç.');
+        return;
+      }
+      const me = state.players.find(p => p.name === currentUser);
+      if (me) me.speakingUntil = Date.now() + 15000;
+      lastPlayerSignature = '';
+      customAudioEl.play().catch(() => {});
+      if (socket && socket.connected) {
+        socket.emit('founder:audio_play', { username: currentUser, dataUrl: customAudioUrl });
+      }
+    };
+
+    document.getElementById('btn-audio-stop').onclick = () => {
+      if (!isFounder) return;
+      const me = state.players.find(p => p.name === currentUser);
+      if (me) me.speakingUntil = 0;
+      lastPlayerSignature = '';
+      customAudioEl.pause();
+      customAudioEl.currentTime = 0;
+      if (socket && socket.connected) {
+        socket.emit('founder:audio_stop', { username: currentUser });
+      }
+    };
+
+    document.getElementById('btn-cam-1p').onclick = () => {
+      if (!isFounder) return;
+      cameraMode = '1p';
+      showToast('1. Şahıs kamera aktif');
+    };
+    document.getElementById('btn-cam-3p').onclick = () => {
+      if (!isFounder) return;
+      cameraMode = '3p';
+      showToast('3. Şahıs kamera aktif');
+    };
+
+    function updateBotSelect() {
+      const sel = document.getElementById('bot-chat-select');
+      sel.innerHTML = '';
+      state.players.filter(p => p.isBot).forEach(b => {
+        const opt = document.createElement('option');
+        opt.value = b.name;
+        opt.textContent = b.name;
+        sel.appendChild(opt);
+      });
+    }
+
+    document.getElementById('btn-add-bot').onclick = () => {
+      if (!isFounder) return;
+      const botNameInput = document.getElementById('bot-name-input');
+      const botName = botNameInput.value.trim();
+      if (!botName) return;
+      if (state.players.length >= maxSeats) {
+        showToast('Masada boş sandalye kalmadı.');
+        return;
+      }
+      if (state.players.some(p => p.name.toLowerCase() === botName.toLowerCase())) {
+        showToast('Bu isim zaten masada var.');
+        return;
+      }
+
+      if (socket && socket.connected) {
+        socket.emit('founder:add_bot', { botName });
+      } else {
+        state.players.push({
+          id: 'bot-' + Date.now(),
+          name: botName,
+          isFounder: false,
+          isBot: true,
+          seatIndex: state.players.length,
+          handCount: 7,
+          drinkUntil: 0,
+          burpUntil: 0,
+          speakingUntil: 0,
+          micOn: false
+        });
+        updateBotSelect();
+        lastPlayerSignature = '';
+        showToast(`${botName} masaya oturdu.`);
+      }
+      botNameInput.value = '';
+    };
+
+    document.getElementById('btn-send-bot-chat').onclick = () => {
+      if (!isFounder) return;
+      const botName = document.getElementById('bot-chat-select').value;
+      const msgInput = document.getElementById('bot-chat-input');
+      const text = msgInput.value.trim();
+      if (!botName || !text) return;
+
+      if (socket && socket.connected) {
+        socket.emit('founder:bot_chat', { botName, text });
+      } else {
+        appendChat(botName, text);
+      }
+      msgInput.value = '';
+    };
+
+    document.getElementById('chat-form').onsubmit = (e) => {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      if (socket && socket.connected) {
+        socket.emit('chat:message', { sender: currentUser, text });
+      } else {
+        appendChat(currentUser, text);
+      }
+      input.value = '';
+    };
+
+    document.getElementById('leave-btn').onclick = () => {
+      if (micStream) micStream.getTracks().forEach(t => t.stop());
+      if (socket) socket.disconnect();
+      location.reload();
+    };
+  </script>
+</body>
+</html>
